@@ -353,17 +353,21 @@ $('start').onclick=()=>{stopPreview();$('settings').hidden=true;audio();
   // iOS sallii <audio>-elementin soittamisen myöhemmin vain, jos sitä on soitettu kosketuksesta:
   // "avataan" muut biisit hiljaisella soitto+tauko -parilla (ensimmäinen alkaa soida heti alla)
   songs.slice(1).forEach(s=>{if(!s.file)return;const a=mediaEl(s.file);a.muted=true;
-    const p=a.play();const done=()=>{if(songs[station-1]!==s)a.pause();a.muted=false};
-    p&&p.then?p.then(done,()=>{a.muted=false}):done()});
+    // pysäytetään heti kun soitto alkaa, ja varmuuden vuoksi viimeistään sekunnin päästä,
+    // ettei mykistettyjä biisejä jää soimaan taustalle kuormittamaan puhelinta
+    const p=a.play();const done=()=>{if(songs[station-1]!==s){a.pause();a.muted=false}};
+    if(p&&p.then)p.then(done,done);setTimeout(done,1000)});
   [...VOICES.kalja,...VOICES.pieru,...VOICES.naapuri].forEach(v=>loadBuf(v.f).catch(()=>{}));$('title').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
 
 /* ---------- ALOITUSRUUTU ---------- */
 // Pikselikuva: kuu, pyykkinarulla heiluvat kalsarit ja pöydällä kuohuvat kaljapullot
 $('titleBest').textContent=best?'ENNÄTYS: '+best.toFixed(2)+' s':'';
-// Asetukset → Musiikki: biisien kuuntelu aloitusruudulla
+// Asetukset → Musiikki: biisien kuuntelu aloitusruudulla.
+// Esikuuntelulla on oma soitin, jota pelin radio ei käytä, joten se on helppo sammuttaa kokonaan.
 let preview=null,previewEl=null,barRAF=0;
+const previewPlayer=new Audio();previewPlayer.preload='auto';
 function stopPreview(){
-  if(previewEl){previewEl.pause();previewEl.onended=null}
+  if(previewEl){previewEl.onended=null;previewEl.pause();previewEl.removeAttribute('src');previewEl.load()}
   preview=previewEl=null;cancelAnimationFrame(barRAF);$('songBar').style.width='0';renderSongs();
 }
 function renderSongs(){
@@ -379,9 +383,9 @@ function renderSongs(){
 }
 function playPreview(i){
   stopPreview();preview=i;
-  const e=playEl(songs[i].file,false,.8,1);previewEl=mediaEl(songs[i].file);
-  previewEl.onended=stopPreview;
-  e.p.catch(err=>{if(err.name!=='AbortError'&&preview===i)stopPreview()});
+  previewEl=previewPlayer;previewEl.src=songs[i].file;previewEl.volume=.8;previewEl.onended=stopPreview;
+  const p=previewEl.play();
+  if(p&&p.catch)p.catch(err=>{if(err.name!=='AbortError'&&preview===i)stopPreview()});
   renderSongs();
   const tick=()=>{if(!previewEl)return;const d=previewEl.duration;
     $('songBar').style.width=(d?previewEl.currentTime/d*100:0)+'%';barRAF=requestAnimationFrame(tick)};

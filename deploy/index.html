@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#17132b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>*,*::before,*::after{box-sizing:border-box}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Kalsarikännit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<style>
+/* Layout: yksi ruutu – pelinäyttö ylhäällä, HUD ja juontiliukusäädin alla */
+:root{
+  --bg:#17132b; --panel:#26204a; --ink:#f6ecc9; --dim:#a79fc7; --beer:#f2b632; --foam:#fff7e0; --danger:#e8524a;
+  --pix:"Press Start 2P", ui-monospace, Menlo, monospace;
+  color-scheme:dark;
+}
+html,body{height:100%}
+html,body{overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font-family:var(--pix);overflow:hidden;touch-action:manipulation;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.app{height:100%;display:flex;flex-direction:column;align-items:center;gap:10px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;box-sizing:border-box}
+.topbar{width:100%;max-width:560px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;color:var(--beer)}
+.topbar button{font-size:9px;padding:8px 10px;box-shadow:0 3px 0 #000;background:var(--panel);color:var(--ink)}
+.topbar button.warn{background:var(--danger);color:#fff}
+.hud{width:100%;max-width:560px;display:flex;justify-content:space-between;gap:8px;font-size:9px;line-height:1.6}
+.hud div{display:flex;flex-direction:column}
+.hud b{font-weight:400;color:var(--beer);font-size:12px;font-variant-numeric:tabular-nums}
+.screen{position:relative;width:100%;max-width:min(560px,calc((100% - 0px)));aspect-ratio:256/224;flex:0 1 auto;
+  max-height:calc(100% - 235px);border:3px solid #000;box-shadow:0 0 0 3px var(--panel);overflow:hidden;background:#000}
+.stage{width:100%;height:100%;will-change:transform}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.hint{font-size:9px;color:var(--dim);text-align:center;min-height:1.6em;line-height:1.6}
+.track{position:relative;width:calc(100% - 40px);max-width:520px;height:68px;background:var(--panel);border:3px solid #000;
+  box-shadow:inset 0 -4px 0 #1b1636;touch-action:none;flex:none}
+.track.off{opacity:.45}
+.track .lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--dim);pointer-events:none;letter-spacing:.05em}
+.knob{position:absolute;left:0;top:0;width:76px;height:62px;background:var(--beer);border-right:3px solid #000;
+  box-shadow:inset 0 -6px 0 #b9821a, inset 0 6px 0 var(--foam);display:flex;align-items:center;justify-content:center;font-size:11px;color:#5a3208}
+.over{position:absolute;inset:0;background:rgba(10,6,24,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;font-size:10px;line-height:1.8;padding:16px}
+.over h2{font-size:18px;color:var(--danger);margin:0;font-weight:400}
+button{font-family:var(--pix);font-size:11px;background:var(--beer);color:#3a1f05;border:3px solid #000;padding:12px 16px;box-shadow:0 4px 0 #000;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.stage{transition:none}}
+</style>
+
+<div class="app">
+  <div class="topbar"><span>KALSARIKÄNNIT</span><button id="newGame" type="button">UUSI ILTA</button></div>
+  <div class="hud">
+    <div>OLUET<b id="hBeers">0</b></div>
+    <div>PROMILLET<b id="hProm">0.00‰</b></div>
+    <div>VIIMEISIN<b id="hLast">–</b></div>
+    <div>PARAS<b id="hBest">–</b></div>
+  </div>
+  <div class="screen" id="screen">
+    <div class="stage" id="stage"><canvas id="c" width="256" height="224"></canvas></div>
+    <div class="over" id="over" hidden>
+      <h2>SAMMUIT!</h2>
+      <div id="overTxt"></div>
+      <button id="again" type="button">UUSI ILTA</button>
+    </div>
+    <div class="over" id="intro">
+      <h2 style="color:var(--beer)">KALSARIKÄNNIT</h2>
+      <div>Napauta jääkaappia,<br>sitten sohvaa.<br>Juo vetämällä<br>pulloa oikealle.<br>Radio vaihtaa biisiä.</div>
+      <button id="start" type="button">ALOITA</button>
+    </div>
+  </div>
+  <div class="hint" id="hint">Napauta jääkaappia</div>
+  <div class="track off" id="track"><div class="lbl" id="lbl">VEDÄ OIKEALLE →</div><div class="knob" id="knob">JUO</div></div>
+</div>
+
+<script>
+(()=>{
+const W=256,H=224;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+ctx.imageSmoothingEnabled=false;
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- AUDIO ---------- */
+let ac=null,master,noiseBuf;
+function audio(){
+  if(ac){ if(ac.state==='suspended') ac.resume(); return; }
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  master=ac.createGain(); master.gain.value=.55; master.connect(ac.destination);
+  noiseBuf=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);
+  const a=noiseBuf.getChannelData(0); for(let i=0;i<a.length;i++) a[i]=Math.random()*2-1;
+}
+const mf=m=>440*Math.pow(2,(m-69)/12);
+function tone(type,f,t,d,g,det=0,f2){
+  const o=ac.createOscillator(),v=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);
+  o.detune.value=det;v.gain.setValueAtTime(g,t);v.gain.exponentialRampToValueAtTime(.0001,t+d);
+  o.connect(v);v.connect(master);o.start(t);o.stop(t+d+.02);
+}
+function noise(t,d,g,hp=1000){
+  const s=ac.createBufferSource();s.buffer=noiseBuf;const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=hp;
+  const v=ac.createGain();v.gain.setValueAtTime(g,t);v.gain.exponentialRampToValueAtTime(.0001,t+d);
+  s.connect(f);f.connect(v);v.connect(master);s.start(t);s.stop(t+d);
+}
+const sfx={
+  pssht(){if(!ac)return;noise(ac.currentTime,.4,.25,2500)},
+  glug(){if(!ac)return;const t=ac.currentTime;tone('sine',220+Math.random()*60,t,.09,.25,0,110)},
+  burp(){if(!ac)return;const t=ac.currentTime;tone('sawtooth',95,t,.55,.14,0,60);tone('square',70,t,.5,.06,0,50)},
+  clink(){if(!ac)return;const t=ac.currentTime;tone('triangle',1800,t,.15,.12);tone('triangle',2400,t+.05,.2,.08)},
+  click(){if(!ac)return;noise(ac.currentTime,.05,.15,4000)},
+  punch(){if(!ac)return;const t=ac.currentTime;noise(t,.1,.35,300);tone('square',140,t,.12,.12,0,45)},
+  whoosh(){if(!ac)return;noise(ac.currentTime,.15,.12,2000)},
+  knock(){if(!ac)return;const t=ac.currentTime;[0,.16,.5,.66].forEach(d=>{tone('sine',150,t+d,.08,.45,0,80);noise(t+d,.03,.15,800)})}
+};
+
+/* Radio: alkuperäiset sävellykset, 8-osa-askelin */
+const songs=[
+ {name:'My Hair',file:'music/my-hair.mp3'},
+ {name:'Tragedia',file:'music/tragedia.mp3'},
+ {name:'Kalsaripolkka',bpm:168,drum:false,
+  lead:[72,0,76,0,79,0,76,0,77,0,74,0,71,0,74,0,72,0,76,0,79,0,84,0,83,79,77,74,72,0,0,0],
+  bass:[48,0,55,0,48,0,55,0,43,0,50,0,43,0,50,0,48,0,55,0,48,0,55,0,43,0,50,0,48,0,48,0]},
+ {name:'Saunablues',bpm:104,drum:true,
+  lead:[69,0,72,0,74,75,76,0,0,0,79,0,76,0,74,0,72,0,69,0,72,0,74,0,72,69,0,0,67,0,69,0],
+  bass:[45,0,49,0,52,0,54,0,50,0,54,0,57,0,59,0,45,0,49,0,52,0,54,0,52,0,50,0,47,0,45,0]},
+ {name:'Jääkaappidisko',bpm:124,drum:true,
+  lead:[76,76,0,79,0,76,0,74,72,0,72,0,74,0,76,0,76,76,0,79,0,81,0,79,76,0,74,0,72,0,0,0],
+  bass:[40,52,40,52,45,57,45,57,41,53,41,53,43,55,43,55]},
+];
+let station=0,step=0,nextT=0,player=null,stationToken=0;
+// Humala hidastaa musiikkia kuin venyvä kasetti: 3 ‰ → noin 65 % nopeus ja matalampi ääni
+const tapeRate=()=>{const p=Math.min(prom,3);return 1-p*.115+Math.sin(performance.now()/1000*1.1)*p*.03};
+const bufCache={};
+function loadBuf(url){
+  if(!bufCache[url])bufCache[url]=fetch(url).then(r=>r.arrayBuffer())
+    .then(a=>new Promise((res,rej)=>ac.decodeAudioData(a,res,rej)))
+    .catch(e=>{delete bufCache[url];throw e});
+  return bufCache[url];
+}
+function setStation(n){
+  station=n;step=0;const my=++stationToken;
+  if(player){try{player.stop()}catch(e){}player=null}
+  if(!ac)return;nextT=ac.currentTime+.05;
+  const s=songs[station-1];
+  if(s&&s.file){
+    loadBuf(s.file).then(b=>{
+      if(my!==stationToken)return;
+      const src=ac.createBufferSource(),g=ac.createGain();
+      src.buffer=b;src.loop=true;g.gain.value=.6;
+      src.connect(g);g.connect(master);src.start();player=src;
+    }).catch(()=>toast('Biisi ei lataudu',128,40,'#e8524a'));
+  }
+}
+setInterval(()=>{
+  if(!ac||station===0)return;
+  const s=songs[station-1];if(s.file)return;
+  const r=tapeRate(),dt=60/s.bpm/2/r;
+  if(nextT<ac.currentTime)nextT=ac.currentTime+.05;
+  while(nextT<ac.currentTime+.15){
+    const i=step%s.lead.length, det=1200*Math.log2(r)+Math.sin(nextT*1.7)*prom*14;
+    if(s.lead[i])tone('square',mf(s.lead[i]),nextT,dt*.85,.022,det);
+    const b=s.bass[step%s.bass.length];if(b)tone('triangle',mf(b),nextT,dt*.9,.09,det);
+    if(s.drum){ if(i%4===0)tone('sine',130,nextT,.15,.35,0,40); if(i%2===1)noise(nextT,.03,.05,7000); if(i%8===4)noise(nextT,.12,.1,1500); }
+    else if(i%2===1) tone('square',mf((s.bass[step%s.bass.length-1]||48)+16),nextT,dt*.4,.025,det);
+    step++;nextT+=dt;
+  }
+},25);
+
+/* ---------- STATE ---------- */
+const FRIDGE={x:14,y:62,w:40,h:90}, SOFA={x:156,y:100,w:92,h:52}, RADIO={x:112,y:138,w:30,h:20};
+const WALK_Y=176, DOOR_X=71;
+const NB_LINES=['Mitä sä tuijotat?!','Sä veit mun kossun!','Tuu ulos jos uskallat!','Kuka soittaa tota paskaa?!','Sun kalsarit on rumat!'];
+const pick=a=>a[(Math.random()*a.length)|0];
+// Äänitetyt repliikit: kalja-aiheiset kuuluvat oluiden välissä, pierut satunnaisesti
+const VOICES={
+  kalja:[{f:'sounds/toinen_kalja.mp4',txt:'"Toinen kalja!"'},{f:'sounds/kusettaa.mp4',txt:'"Kusettaa..."'}],
+  pieru:[{f:'sounds/pieru.mp4'},{f:'sounds/pieru2.mp4'}]
+};
+let voiceUntil=0,lastVoice=null,fartT=25,clouds=[];
+function playVoice(list){
+  if(!ac||ac.currentTime<voiceUntil)return null;
+  let v=pick(list);if(list.length>1&&v===lastVoice)v=list[(list.indexOf(v)+1)%list.length];
+  lastVoice=v;voiceUntil=ac.currentTime+1;
+  loadBuf(v.f).then(b=>{const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;
+    s.playbackRate.value=Math.max(.75,tapeRate());g.gain.value=2;s.connect(g);g.connect(master);s.start();
+    voiceUntil=ac.currentTime+b.duration/s.playbackRate.value}).catch(()=>{});
+  return v;
+}
+let nb,nbTimer,fight=.5,fightsWon=0,doorOpen=0,shake=0,started=false;
+let man,hasBeer,level,prom,beers,best=null,last=null,drinkPose=0,fridgeOpen=0,timerStart=null,toasts=[],empties=[],glugAcc=0,t=0,dead=false,hicT=6;
+try{const b=parseFloat(localStorage.getItem('kalsari-best'));if(b>0)best=b}catch(e){}
+function reset(){
+  man={x:110,y:WALK_Y,face:1,mode:'stand',tx:null,arrive:null,walkT:0};
+  hasBeer=false;level=0;prom=0;beers=0;last=null;timerStart=null;toasts=[];empties=[];dead=false;
+  nb={state:'gone',x:DOOR_X,y:WALK_Y,face:1,walkT:0,t:0,punch:0,punchCD:1,speed:50};
+  nbTimer=30+Math.random()*25;fightsWon=0;shake=0;clouds=[];fartT=20+Math.random()*20;
+}
+reset();
+function toast(text,x,y,col='#fff7e0'){toasts.push({text,x,y,t:0,col})}
+
+function goTo(x,cb){
+  if(dead||man.mode==='fight'||man.mode==='ko')return;
+  if(man.mode==='sit'){man.mode='stand';man.y=WALK_Y;man.x=200;timerStart=null}
+  if(man.mode==='fridge')return;
+  man.tx=x;man.arrive=cb;man.mode='walk';man.face=x>man.x?1:-1;
+}
+function tapFridge(){
+  goTo(66,()=>{
+    man.face=-1;
+    if(hasBeer){toast('Juo ensin tuo!',man.x,120);man.mode='stand';return}
+    man.mode='fridge';fridgeOpen=.9;
+  });
+}
+function tapSofa(){
+  if(man.mode==='sit')return;
+  goTo(200,()=>{man.mode='sit';man.face=-1;man.y=136;
+    if(!hasBeer)toast('Ei kaljaa...',200,80);});
+}
+function tapRadio(){
+  setStation((station+1)%(songs.length+1));
+  sfx.click();
+  toast(station?('♪ '+songs[station-1].name):'RADIO POIS',128,40,'#f2b632');
+}
+function canDrink(){return man.mode==='sit'&&hasBeer&&!dead}
+function sip(frac){
+  if(!canDrink())return;
+  if(timerStart===null)timerStart=performance.now();
+  level-=frac*.34; drinkPose=.35; glugAcc+=frac;
+  if(glugAcc>.12){glugAcc=0;sfx.glug()}
+  if(level<=0)finishBeer();
+}
+function finishBeer(){
+  hasBeer=false;level=0;beers++;prom+=.22;
+  last=(performance.now()-timerStart)/1000;timerStart=null;
+  if(best===null||last<best){best=last;try{localStorage.setItem('kalsari-best',best.toFixed(2))}catch(e){};toast('ENNÄTYS!',200,70,'#f2b632')}
+  empties.push({x:150+Math.random()*90,y:160+Math.random()*50,r:Math.random()*Math.PI});
+  sfx.clink();setTimeout(()=>{sfx.burp();toast('BUUURP',190,90)},350);
+  setTimeout(()=>{if(dead||Math.random()>.8)return;const v=playVoice(VOICES.kalja);if(v)toast(v.txt,man.x,78)},1400);
+  if(prom>=3){setTimeout(passOut,900)}
+}
+function passOut(){
+  dead=true;man.mode='out';
+  $('overTxt').innerHTML=`Joit ${beers} olutta<br>${prom.toFixed(2)} ‰<br>Tappeluvoitot: ${fightsWon}<br>Paras huikka: ${best?best.toFixed(2)+' s':'–'}`;
+  $('over').hidden=false;
+}
+$('again').onclick=()=>{$('over').hidden=true;reset()};
+// Oma nappi uudelle illalle: kaksi painallusta, ettei ilta katkea vahingossa
+let confirmUntil=0;const ng=$('newGame');
+ng.onclick=()=>{
+  if(performance.now()<confirmUntil){confirmUntil=0;ng.textContent='UUSI ILTA';ng.classList.remove('warn');
+    $('over').hidden=true;reset();toast('Uusi ilta alkaa!',128,60,'#f2b632');return}
+  confirmUntil=performance.now()+3000;ng.textContent='VARMASTI?';ng.classList.add('warn');
+  setTimeout(()=>{if(performance.now()>=confirmUntil){ng.textContent='UUSI ILTA';ng.classList.remove('warn')}},3100);
+};
+$('start').onclick=()=>{audio();songs.forEach(s=>s.file&&loadBuf(s.file).catch(()=>{}));
+  [...VOICES.kalja,...VOICES.pieru].forEach(v=>loadBuf(v.f).catch(()=>{}));$('intro').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
+
+/* ---------- INPUT ---------- */
+const screen=$('screen');
+screen.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.over'))return;
+  audio();
+  if(nb.state==='fight'){punch();return}
+  // tappelun jälkeen hetken lukko, etteivät viimeiset lyöntinaputukset osu radioon
+  if(man.mode==='ko'||performance.now()<tapLock)return;
+  const r=screen.getBoundingClientRect();
+  const x=(e.clientX-r.left)/r.width*W, y=(e.clientY-r.top)/r.height*H;
+  const hit=b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h;
+  if(hit(RADIO))tapRadio();
+  else if(hit(FRIDGE))tapFridge();
+  else if(hit(SOFA))tapSofa();
+  else if(y>140)goTo(clamp(x,64,236),()=>{man.mode='stand'});
+});
+const track=$('track'),knob=$('knob');let drag=false,kx=0;
+function knobX(e){const r=track.getBoundingClientRect();return clamp(e.clientX-r.left-knob.offsetWidth/2,0,r.width-knob.offsetWidth-6)}
+track.addEventListener('pointerdown',e=>{
+  e.preventDefault();audio();const r=track.getBoundingClientRect();
+  if(e.clientX-r.left>knob.offsetWidth+30)return;
+  drag=true;track.setPointerCapture(e.pointerId);knob.style.transition='none';kx=knobX(e);knob.style.transform=`translateX(${kx}px)`;
+});
+track.addEventListener('pointermove',e=>{
+  if(!drag)return;const x=knobX(e),max=track.getBoundingClientRect().width-knob.offsetWidth-6;
+  if(x>kx)sip((x-kx)/max);kx=x;knob.style.transform=`translateX(${x}px)`;
+});
+const release=()=>{drag=false;kx=0;knob.style.transition='transform .2s';knob.style.transform='translateX(0)'};
+track.addEventListener('pointerup',release);track.addEventListener('pointercancel',release);
+
+/* ---------- DRAWING ---------- */
+const SK='#eab38a',SKD='#c48a63',SHIRT='#f1eedf',SHIRTD='#c9c3ab',BOX='#3d6fd6',BOXD='#2a4c9c',HAIR='#6e5a4a',DK='#2a1e1a',NOSE='#d8483a',BEER='#7a3e10',LABEL='#f2c640',SOCK='#5b5b6a';
+const R=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x|0,y|0,w,h)};
+function painter(ox,oy,s){return (dx,dy,w,h,c)=>R(s>0?ox+dx:ox-dx-w,oy+dy,w,h,c)}
+
+function room(){
+  // seinä
+  R(0,0,W,146,'#7f9154');
+  for(let x=0;x<W;x+=12){R(x,0,4,146,'#74864b');R(x+6,0,1,146,'#8ea061')}
+  R(0,0,W,6,'#5f6e3a');
+  // ikkuna
+  R(86,22,48,52,'#4a3424');R(90,26,40,44,'#1b1f4a');R(90,26,40,10,'#262b63');
+  [[95,32],[120,30],[104,50],[125,58],[98,62],[112,40]].forEach(([x,y],i)=>R(x,y,1,1,(Math.sin(t*3+i)>0)?'#fff':'#9aa0d8'));
+  R(116,38,8,8,'#f4efc0');R(119,38,5,5,'#1b1f4a');
+  R(109,26,2,44,'#4a3424');R(90,47,40,2,'#4a3424');R(84,72,52,4,'#5c4130');
+  // taulu
+  R(176,30,40,30,'#c8a050');R(179,33,34,24,'#6fa6c9');R(179,48,34,9,'#3f7a3a');R(186,40,3,9,'#5a3a20');R(200,44,6,8,'#5a3a20');R(197,40,12,4,'#5a3a20');
+  // ulko-ovi
+  R(58,70,26,76,'#4a3424');
+  if(doorOpen>0){R(61,73,20,73,'#1a1410');R(61,73,20,6,'#2a2018');R(78,73,6,73,'#8a5a34');R(78,73,2,73,'#a87048')}
+  else{R(61,73,20,73,'#8a5a34');R(64,77,14,26,'#7a4e2c');R(64,108,14,32,'#7a4e2c');R(76,110,3,3,'#e0c050');R(61,73,20,1,'#a87048')}
+  // jalkalista + lattia
+  R(0,142,W,6,'#5a3622');
+  for(let y=148;y<H;y+=10){R(0,y,W,10,((y/10)|0)%2?'#a2683c':'#9a6036');R(0,y,W,1,'#7d4a28');
+    for(let x=((y*7)%40);x<W;x+=40)R(x,y,1,10,'#7d4a28')}
+  // matto
+  R(96,178,90,30,'#8c2f3a');R(100,182,82,22,'#a63e48');R(104,186,74,14,'#8c2f3a');
+}
+function fridge(){
+  const {x,y,w,h}=FRIDGE;
+  R(x+2,y+h,w,3,'rgba(0,0,0,.3)');
+  if(fridgeOpen>0){
+    R(x,y,w,h,'#8d96a3');R(x+3,y+3,w-6,h-6,'#fff4c4');
+    for(const sy of [y+30,y+52,y+74]){R(x+3,sy,w-6,2,'#cfd6dc');
+      for(let bx=x+6;bx<x+w-6;bx+=6){R(bx,sy-9,3,9,BEER);R(bx+1,sy-12,1,3,BEER);R(bx,sy-6,3,2,LABEL)}}
+    R(x+w,y-2,12,h+4,'#d8dfe8');R(x+w+10,y-2,2,h+4,'#9aa3b0');R(x+w+2,y+40,6,30,'#c5cdd8');
+  }else{
+    R(x,y,w,h,'#dfe6ee');R(x+w-4,y,4,h,'#b7c0cc');R(x,y,w,2,'#f4f8fb');
+    R(x,y+28,w,2,'#8d96a3');R(x+w-9,y+10,3,14,'#8d96a3');R(x+w-9,y+36,3,22,'#8d96a3');
+    R(x+6,y+42,6,6,'#e8524a');R(x+16,y+50,5,7,'#3d6fd6');R(x+8,y+62,9,6,'#f2f2f2');R(x+9,y+63,7,1,'#999');R(x+9,y+65,5,1,'#999');
+    if(!hasBeer&&man.mode!=='sit'&&((t*2)|0)%2) {R(x+14,y-12,12,8,'#000');R(x+15,y-11,10,6,'#f2b632');R(x+19,y-4,2,3,'#f2b632')}
+  }
+}
+function sofa(){
+  const {x,y,w}=SOFA;
+  R(x,y+50,w,4,'rgba(0,0,0,.3)');
+  R(x+6,y,w-12,30,'#8c3b2e');R(x+6,y,w-12,3,'#b0503e');
+  for(let i=0;i<3;i++)R(x+10+i*26,y+4,24,22,'#9c4535');
+  R(x,y+30,w,20,'#7a3226');R(x+4,y+28,w-8,8,'#a24a38');R(x+4,y+28,w-8,2,'#c26050');
+  R(x,y+14,10,36,'#6e2c22');R(x+w-10,y+14,10,36,'#6e2c22');R(x,y+12,10,4,'#a24a38');R(x+w-10,y+12,10,4,'#a24a38');
+  R(x+4,y+50,4,3,'#2a1a10');R(x+w-8,y+50,4,3,'#2a1a10');
+}
+function table(){
+  R(104,158,46,5,'#6b4024');R(104,158,46,1,'#8e5a34');R(107,163,3,16,'#4d2d18');R(144,163,3,16,'#4d2d18');
+  const {x,y}=RADIO;
+  R(x,y+4,30,16,'#2f2c3a');R(x,y+4,30,2,'#55506a');R(x+3,y+8,12,9,'#1a1822');
+  for(let i=0;i<4;i++)for(let j=0;j<3;j++)R(x+4+i*3,y+9+j*3,1,1,'#55506a');
+  R(x+18,y+8,9,4,station?'#7fe07a':'#3a4a3a');R(x+19,y+14,3,3,'#c8c0d8');R(x+24,y+14,3,3,'#c8c0d8');
+  R(x+24,y-8,1,12,'#999');R(x+23,y-9,3,1,'#bbb');
+  if(station){for(let i=0;i<3;i++){const p=((t*.7+i/3)%1),nx=x+8+i*7+Math.sin((t+i)*3)*3,ny=y-2-p*26;
+    if(p<.9){R(nx,ny,3,2,'#f2b632');R(nx+2,ny-5,1,5,'#f2b632');R(nx+2,ny-5,3,1,'#f2b632')}}}
+}
+function emptiesDraw(){for(const e of empties){ctx.save();ctx.translate(e.x|0,e.y|0);ctx.rotate(e.r);R(-6,-1,9,3,BEER);R(3,-1,3,2,BEER);R(-4,-1,3,3,LABEL);ctx.restore()}}
+
+function head(P,dy,blush){
+  P(-3,dy+12,10,3,SKD);
+  P(-6,dy,13,14,SK);P(-5,dy,10,2,'#f6cda6');P(-6,dy+4,3,6,HAIR);
+  P(-1,dy-1,1,1,DK);P(2,dy-2,1,2,DK);P(4,dy-1,1,1,DK);
+  P(-2,dy+5,2,3,SKD);
+  P(3,dy+4,4,1,SKD);P(3,dy+5,3,1,DK);P(3,dy+6,3,1,'#b98470');
+  P(6,dy+6,3,3,NOSE);P(7,dy+6,1,1,'#ff8a70');
+  P(3,dy+10,4,1,'#7a2e2a');
+  P(0,dy+11,1,1,HAIR);P(2,dy+12,1,1,HAIR);P(5,dy+12,1,1,HAIR);P(1,dy+9,1,1,HAIR);P(7,dy+11,1,1,HAIR);
+  if(blush>0)P(1,dy+7,3,2,`rgba(225,50,50,${blush})`);
+}
+function boxerDots(P,x0,y0,w,h){for(let i=0;i<w;i+=4)for(let j=1;j<h;j+=3)P(x0+i+((j/3|0)%2)*2,y0+j,1,1,'#ffd1e0')}
+function bottleUpright(P,dx,dy){P(dx,dy,3,10,BEER);P(dx+1,dy-3,1,3,BEER);P(dx,dy+3,3,3,LABEL);P(dx+2,dy+1,1,3,'#a35a20')}
+
+function drawStand(ox,oy,s,f,pun){
+  const P=painter(ox,oy,s),bl=Math.min(prom/3,1)*.7;
+  P(-13,-40,4,13,SKD);
+  if(f){P(-8,-14,5,14,SKD);P(3,-14,5,14,SK);P(-8,-3,7,3,SOCK);P(3,-3,7,3,SOCK)}
+  else{P(-5,-14,5,14,SKD);P(0,-14,5,14,SK);P(-5,-3,7,3,SOCK);P(0,-3,7,3,SOCK)}
+  P(1,-10,1,1,HAIR);P(3,-7,1,1,HAIR);
+  P(-10,-24,20,10,BOX);boxerDots(P,-9,-22,18,8);P(-10,-24,20,2,'#e4e4ec');P(-10,-16,20,2,BOXD);
+  P(-8,-28,21,5,SK);P(9,-26,1,1,SKD);
+  P(-10,-43,20,16,SHIRT);P(10,-38,3,11,SHIRT);P(-10,-43,3,16,SHIRTD);
+  P(3,-34,4,3,'#c7a35e');P(6,-31,2,2,'#c7a35e');P(-5,-43,3,3,SK);P(3,-43,3,3,SK);
+  head(P,-56,bl);
+  if(pun){P(0,-40,13,4,SK);P(12,-41,5,6,SK);P(16,-40,1,4,SKD);return}
+  if(hasBeer)bottleUpright(P,1,-36);
+  P(0,-41,4,12,SK);P(0,-29,4,3,SK);
+}
+// Naapurin juoppo: verkkarit, pipo, takatukka
+function drawNeighbor(){
+  if(nb.state==='gone'||nb.state==='knock')return;
+  const s=nb.face,f=(nb.state==='approach'||nb.state==='leave')?((nb.walkT*6|0)%2):0;
+  const ox=nb.x+Math.sin(t*2.2)*2,oy=nb.y-(f?1:0),P=painter(ox,oy,s);
+  const NS='#e6a487',JK='#6a3fa0',JKD='#4e2c7a',PT='#2f7d4a',MUL='#8a4a20';
+  R(ox-10,nb.y-1,20,3,'rgba(0,0,0,.25)');
+  P(-13,-42,4,14,JKD);
+  const legs=f?[-8,3]:[-5,0];
+  for(const lx of legs){P(lx,-22,6,22,PT);P(lx+4,-22,1,19,'#e8e8f0');P(lx,-3,8,3,'#f2f2f2');P(lx,-1,8,1,'#b0b0b8')}
+  P(-10,-46,21,25,JK);P(-10,-46,3,25,JKD);P(4,-46,1,25,'#c8c8d8');P(-10,-46,21,2,'#e0e0ea');P(-10,-23,21,2,'#e0e0ea');
+  P(-5,-56,12,11,NS);P(-8,-56,4,15,MUL);P(-8,-44,6,3,MUL);
+  P(-6,-62,14,7,'#c0302a');P(-6,-57,14,2,'#e04a3a');P(-1,-64,4,2,'#f2f2f2');
+  P(1,-53,7,1,DK);P(3,-51,3,1,DK);P(2,-52,5,3,'rgba(110,40,140,.45)');
+  P(6,-50,4,3,NOSE);P(2,-47,6,1,MUL);P(3,-46,4,1,DK);P(-2,-50,2,3,'#c9866a');
+  if(nb.punch>0){P(0,-42,14,5,JK);P(14,-43,5,6,NS)}
+  else{P(0,-42,5,13,JK);P(0,-30,5,4,NS)}
+}
+function updateNeighbor(dt){
+  nb.punch=Math.max(0,nb.punch-dt);
+  if(nb.state==='gone'){
+    doorOpen=Math.max(0,doorOpen-dt*2);
+    if(started&&!dead&&man.mode!=='fridge'&&man.mode!=='ko'){nbTimer-=dt;
+      if(nbTimer<=0){nb.state='knock';nb.t=1.6;sfx.knock();toast('KOP KOP!',DOOR_X,62)}}
+    return;
+  }
+  if(nb.state==='knock'){nb.t-=dt;if(nb.t<=0){nb.state='approach';nb.x=DOOR_X;nb.y=WALK_Y;doorOpen=1;nb.speed=50;sfx.whoosh()}return}
+  if(nb.state==='approach'||nb.state==='leave'){
+    nb.walkT+=dt;
+    const tx=nb.state==='leave'?DOOR_X:Math.max(24,(man.mode==='sit'?200:man.x)-26);
+    const d=tx-nb.x;nb.face=d>=0?1:-1;
+    if(Math.abs(d)<=nb.speed*dt){nb.x=tx;
+      if(nb.state==='leave'){nb.state='gone';nbTimer=35+Math.random()*40}else startFight()}
+    else nb.x+=Math.sign(d)*nb.speed*dt;
+    return;
+  }
+  if(nb.state==='fight'){
+    fight-=dt*(.07+.015*fightsWon);
+    nb.punchCD-=dt;
+    if(nb.punchCD<=0){nb.punch=.2;nb.punchCD=.5+Math.random()*.7;fight-=.05;shake=5;sfx.punch();
+      toast(pick(['BONK!','AUTS!','KLONK!']),man.x,104,'#e8524a')}
+    if(fight>=1)winFight();else if(fight<=0)loseFight();
+  }
+}
+function startFight(){
+  if(man.mode==='sit')man.x=200;
+  man.mode='fight';man.y=WALK_Y;man.tx=null;man.arrive=null;fridgeOpen=0;timerStart=null;
+  man.face=nb.x<man.x?-1:1;nb.face=-man.face;
+  fight=.5;nb.state='fight';nb.punchCD=1.2;
+  toast(pick(NB_LINES),nb.x,96,'#ffb0d0');
+}
+function punch(){
+  if(nb.state!=='fight'||man.punch>0)return;
+  man.punch=.12;sfx.punch();
+  if(Math.random()<Math.min(prom*.12,.35)){toast('OHI!',nb.x,112,'#a79fc7');return}
+  fight+=.07;shake=3;toast(pick(['POW!','PAM!','TÄLLI!','KRÄK!']),nb.x,112,'#f2b632');
+}
+let tapLock=0;
+function winFight(){
+  tapLock=performance.now()+1500;fightsWon++;man.mode='stand';nb.state='leave';nb.speed=120;
+  toast('PAINU KOTIIS!',man.x,90,'#7fe07a');sfx.whoosh();
+}
+function loseFight(){
+  tapLock=performance.now()+1500;man.mode='ko';man.koT=2.5;nb.state='leave';nb.speed=45;
+  if(hasBeer){hasBeer=false;level=0;toast('Naapuri vei kaljan!',128,70,'#e8524a')}
+  else toast('Naapuri voitti...',128,70,'#e8524a');
+}
+function fightBar(){
+  if(nb.state!=='fight')return;
+  R(62,24,132,10,'#000');
+  const w=Math.round(128*clamp(fight,0,1));
+  R(64,26,128,6,'#6a3fa0');R(64,26,w,6,'#f2b632');R(64+w-1,24,3,10,'#fff7e0');
+  toastText('SINÄ',38,29,'#f2b632');toastText('NAAPURI',226,29,'#c9a2f0');
+  if(((t*4)|0)%2)toastText('NAPUTA RUUTUA!',128,44,'#fff7e0');
+}
+function drawSit(ox,oy,s){
+  const P=painter(ox,oy,s),bl=Math.min(prom/3,1)*.7;
+  P(-12,-28,4,12,SKD);
+  P(-10,-11,18,9,BOX);P(-2,-9,14,7,BOX);boxerDots(P,-9,-10,20,7);P(-10,-12,18,1,'#e4e4ec');
+  P(10,-8,5,6,SK);P(12,-4,5,17,SK);P(12,13,8,3,SOCK);P(14,2,1,1,HAIR);
+  P(-8,-16,21,5,SK);P(9,-14,1,1,SKD);
+  P(-10,-31,20,16,SHIRT);P(10,-27,3,11,SHIRT);P(-10,-31,3,16,SHIRTD);P(3,-22,4,3,'#c7a35e');P(-5,-31,3,3,SK);P(3,-31,3,3,SK);
+  head(P,-44,bl);
+  if(hasBeer&&drinkPose>0){
+    const tilt=(.35+(1-level)*.75), mx=ox+s*6, my=oy-34;
+    const ang=Math.atan2(-Math.sin(tilt),s*Math.cos(tilt));
+    const hx=mx+Math.cos(ang)*8, hy=my+Math.sin(ang)*8, sx=ox+s*3, sy=oy-27;
+    for(let i=0;i<=4;i++)R(sx+(hx-sx)*i/4-1,sy+(hy-sy)*i/4-1,4,4,SK);
+    ctx.save();ctx.translate(mx,my);ctx.rotate(ang);
+    ctx.fillStyle=BEER;ctx.fillRect(0,-1,4,2);ctx.fillRect(4,-2,10,4);ctx.fillStyle=LABEL;ctx.fillRect(7,-2,3,4);
+    ctx.restore();R(hx-2,hy-2,4,4,SK);
+  }else{
+    P(2,-29,4,10,SK);P(4,-20,7,3,SK);
+    if(hasBeer)bottleUpright(P,9,-27);
+    P(8,-21,4,3,SK);
+  }
+}
+function drawMan(){
+  const {x,y,face,mode}=man;
+  if(mode==='out'){ctx.save();ctx.translate(216,134);ctx.rotate(-Math.PI/2);drawStand(0,0,1,0);ctx.restore();
+    if(((t*1.5)|0)%2)toastText('Zzz',172,96+Math.sin(t)*2,'#cfe0ff');return}
+  if(mode==='sit'){drawSit(x,y,face);return}
+  if(mode==='ko'){ctx.save();ctx.translate(x,WALK_Y-8);ctx.rotate(-face*Math.PI/2);drawStand(0,0,face,0);ctx.restore();
+    for(let i=0;i<3;i++){const a=t*4+i*2.1;R(x-face*50+Math.cos(a)*9,WALK_Y-14+Math.sin(a)*3,3,3,'#f2e050')}return}
+  if(mode==='fight'){R(x-10,y-1,20,3,'rgba(0,0,0,.25)');drawStand(x,y,face,0,man.punch>0);return}
+  const f=mode==='walk'?((man.walkT*6|0)%2):0;
+  const sway=Math.sin(t*2.6)*prom*1.4;
+  R(x-10,y-1,20,3,'rgba(0,0,0,.25)');
+  drawStand(x+sway*.5,y-(f?1:0),face,f);
+}
+function toastText(s,x,y,c){
+  ctx.font='8px "Press Start 2P", monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+  const hw=ctx.measureText(s).width/2;x=clamp(x,hw+2,W-hw-2);
+  ctx.fillStyle='#000';for(const[dx,dy]of[[-1,0],[1,0],[0,-1],[0,1]])ctx.fillText(s,(x|0)+dx,(y|0)+dy);
+  ctx.fillStyle=c;ctx.fillText(s,x|0,y|0);
+}
+function beerMeter(){
+  if(!hasBeer)return;
+  R(236,8,12,30,'#000');R(238,10,8,26,'#3a2410');
+  const h=Math.round(26*clamp(level,0,1));R(238,36-h,8,h,'#f2b632');if(h>1)R(238,36-h,8,2,'#fff7e0');
+  R(240,3,4,6,'#000');R(241,4,2,5,'#3a2410');
+}
+
+/* ---------- LOOP ---------- */
+let prev=performance.now(),hintTxt='';
+function frame(now){
+  const dt=Math.min(.05,(now-prev)/1000);prev=now;t+=dt;
+  if(!dead)prom=Math.max(0,prom-dt*.0025);
+  if(man.mode==='walk'){
+    man.walkT+=dt;const sp=46*(1-Math.min(prom,3)*.12);const d=man.tx-man.x;
+    if(Math.abs(d)<=sp*dt){man.x=man.tx;man.mode='stand';const cb=man.arrive;man.arrive=null;cb&&cb()}
+    else man.x+=Math.sign(d)*sp*dt;
+  }
+  if(fridgeOpen>0){fridgeOpen-=dt;if(fridgeOpen<=.45&&!hasBeer&&man.mode==='fridge'){hasBeer=true;level=1;sfx.pssht();toast('PSSHT!',70,100,'#f2b632')}
+    if(fridgeOpen<=0){fridgeOpen=0;if(man.mode==='fridge'){man.mode='stand';man.face=1}}}
+  drinkPose=Math.max(0,drinkPose-dt);
+  updateNeighbor(dt);
+  if(started&&!dead&&man.mode!=='ko'){fartT-=dt;if(fartT<=0){fartT=20+Math.random()*30;
+    if(playVoice(VOICES.pieru)){const sit=man.mode==='sit';
+      clouds.push({x:man.x-man.face*(sit?8:11),y:sit?man.y-4:man.y-18,t:0});toast('PRRRT!',man.x,sit?84:104,'#b6e06a')}}}
+  man.punch=Math.max(0,(man.punch||0)-dt);shake=Math.max(0,shake-dt*20);
+  if(man.mode==='ko'){man.koT-=dt;if(man.koT<=0){man.mode='stand';man.face=1}}
+  if(player)player.playbackRate.value=tapeRate();
+  if(prom>1&&!dead){hicT-=dt;if(hicT<=0){hicT=4+Math.random()*8;toast('*hik*',man.x,man.mode==='sit'?84:108)}}
+
+  room();fridge();sofa();table();emptiesDraw();drawMan();drawNeighbor();
+  clouds=clouds.filter(c=>(c.t+=dt)<2.2);
+  for(const c of clouds){const a=(1-c.t/2.2)*.7,r=3+c.t*7;
+    for(let i=0;i<5;i++){const ang=i*1.26+c.t;R(c.x+Math.cos(ang)*r-3,c.y-c.t*8+Math.sin(ang)*r*.6-3,6,6,`rgba(150,195,70,${a})`)}}
+  beerMeter();fightBar();
+  toasts=toasts.filter(o=>(o.t+=dt)<1.6);
+  for(const o of toasts)toastText(o.text,clamp(o.x,40,216),o.y-o.t*14,o.col);
+  if(timerStart!==null&&hasBeer)toastText(((now-timerStart)/1000).toFixed(1)+' s',128,14,'#fff7e0');
+
+  // humala: tuplanäkö + heilunta
+  if(prom>.3){ctx.globalAlpha=Math.min(.12*prom,.4);const o=Math.sin(t*1.3)*prom*3;ctx.drawImage(cv,o,Math.cos(t*.9)*prom);ctx.globalAlpha=1}
+  const a=Math.sin(t*.8)*prom*2.4,tx=Math.sin(t*1.25)*prom*6,ty=Math.cos(t*.95)*prom*3,sc=1+prom*.04;
+  const shx=(Math.random()-.5)*shake*2,shy=(Math.random()-.5)*shake*2;
+  $('stage').style.transform=(prom>.05||shake>0)?`translate(${tx+shx}px,${ty+shy}px) rotate(${a}deg) scale(${sc})`:'';
+  $('stage').style.filter=prom>1.5?`blur(${((prom-1.5)*.5).toFixed(2)}px)`:'';
+
+  // HUD
+  $('hBeers').textContent=beers;$('hProm').textContent=prom.toFixed(2)+'‰';
+  $('hLast').textContent=last?last.toFixed(2)+' s':'–';$('hBest').textContent=best?best.toFixed(2)+' s':'–';
+  const h=dead?'Sammuit sohvalle':nb.state==='fight'?'TAPPELU! Naputa ruutua nopeasti!':
+    man.mode==='ko'?'Tajuton...':nb.state==='knock'?'Joku koputtaa ovelle...':
+    nb.state==='approach'?'Naapurin juoppo tulee!':canDrink()?'Vedä pulloa oikealle – nopeasti!':
+    man.mode==='sit'?'Pullo tyhjä – hae uusi jääkaapista':hasBeer?'Napauta sohvaa':'Napauta jääkaappia';
+  if(h!==hintTxt){hintTxt=h;$('hint').textContent=h;track.classList.toggle('off',!canDrink())}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>

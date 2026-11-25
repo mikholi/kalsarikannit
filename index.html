@@ -1,43 +1,80 @@
-<title>Kalsarikännit</title>
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#17132b">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="claude:viewport-fit-sides" content="cover">
+<title>Kalsarikännit</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
 <style>
-/* Layout: yksi ruutu – pelinäyttö ylhäällä, HUD ja juontiliukusäädin alla */
+/* Layout: pystyssä ruutu keskellä, HUD yllä ja juontiliukusäädin alla.
+   Matalassa vaakatilassa ohjaimet siirtyvät ruudun oikealle puolelle. */
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
 :root{
   --bg:#17132b; --panel:#26204a; --ink:#f6ecc9; --dim:#a79fc7; --beer:#f2b632; --foam:#fff7e0; --danger:#e8524a;
   --pix:"Press Start 2P", ui-monospace, Menlo, monospace;
+  --fs:clamp(8px,2.4vmin,12px);          /* perusfonttikoko skaalautuu näytön mukaan */
+  --track-h:clamp(52px,9vmin,76px);
   color-scheme:dark;
 }
-html,body{height:100%}
-html,body{overscroll-behavior:none}
+html,body{height:100%;margin:0;overscroll-behavior:none}
 body{background:var(--bg);color:var(--ink);font-family:var(--pix);overflow:hidden;touch-action:manipulation;
   -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-.app{height:100%;display:flex;flex-direction:column;align-items:center;gap:10px;
-  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;box-sizing:border-box}
-.topbar{width:100%;max-width:560px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;color:var(--beer)}
-.topbar button{font-size:9px;padding:8px 10px;box-shadow:0 3px 0 #000;background:var(--panel);color:var(--ink)}
+.app{height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto auto;
+  grid-template-areas:"top" "hud" "view" "hint" "track";
+  justify-items:center;align-items:center;gap:clamp(6px,1.5vmin,12px);margin:0 auto;max-width:900px;
+  padding:max(10px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px))
+          max(10px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.topbar,.hud,.hint,.track{width:100%;max-width:640px}
+.topbar{grid-area:top;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--fs);color:var(--beer)}
+.topbar button{font-size:calc(var(--fs)*.9);padding:.8em 1em;box-shadow:0 3px 0 #000;background:var(--panel);color:var(--ink)}
 .topbar button.warn{background:var(--danger);color:#fff}
-.hud{width:100%;max-width:560px;display:flex;justify-content:space-between;gap:8px;font-size:9px;line-height:1.6}
-.hud div{display:flex;flex-direction:column}
-.hud b{font-weight:400;color:var(--beer);font-size:12px;font-variant-numeric:tabular-nums}
-.screen{position:relative;width:100%;max-width:min(560px,calc((100% - 0px)));aspect-ratio:256/224;flex:0 1 auto;
-  max-height:calc(100% - 235px);border:3px solid #000;box-shadow:0 0 0 3px var(--panel);overflow:hidden;background:#000}
+.hud{grid-area:hud;display:flex;justify-content:space-between;gap:8px;font-size:calc(var(--fs)*.85);line-height:1.6}
+.hud div{display:flex;flex-direction:column;min-width:0}
+.hud b{font-weight:400;color:var(--beer);font-size:calc(var(--fs)*1.2);font-variant-numeric:tabular-nums}
+/* .view täyttää vapaan tilan; ruutu on niin iso kuin mahtuu säilyttäen kuvasuhteen 256:224 */
+.view{grid-area:view;width:100%;height:100%;min-height:0;display:flex;align-items:center;justify-content:center;container-type:size}
+.screen{position:relative;aspect-ratio:256/224;width:min(100%,calc((100vh - 260px) * 256 / 224));width:min(100%,calc(100cqh * 256 / 224 - 14px));max-height:100%;
+  border:3px solid #000;box-shadow:0 0 0 3px var(--panel);overflow:hidden;background:#000;container-type:inline-size}
 .stage{width:100%;height:100%;will-change:transform}
 canvas{width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
-.hint{font-size:9px;color:var(--dim);text-align:center;min-height:1.6em;line-height:1.6}
-.track{position:relative;width:calc(100% - 40px);max-width:520px;height:68px;background:var(--panel);border:3px solid #000;
-  box-shadow:inset 0 -4px 0 #1b1636;touch-action:none;flex:none}
+.hint{grid-area:hint;font-size:calc(var(--fs)*.9);color:var(--dim);text-align:center;min-height:3.2em;line-height:1.6;display:flex;align-items:center;justify-content:center}
+.track{grid-area:track;position:relative;height:var(--track-h);background:var(--panel);border:3px solid #000;
+  box-shadow:inset 0 -4px 0 #1b1636;touch-action:none}
 .track.off{opacity:.45}
-.track .lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--dim);pointer-events:none;letter-spacing:.05em}
-.knob{position:absolute;left:0;top:0;width:76px;height:62px;background:var(--beer);border-right:3px solid #000;
-  box-shadow:inset 0 -6px 0 #b9821a, inset 0 6px 0 var(--foam);display:flex;align-items:center;justify-content:center;font-size:11px;color:#5a3208}
-.over{position:absolute;inset:0;background:rgba(10,6,24,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;font-size:10px;line-height:1.8;padding:16px}
-.over h2{font-size:18px;color:var(--danger);margin:0;font-weight:400}
-button{font-family:var(--pix);font-size:11px;background:var(--beer);color:#3a1f05;border:3px solid #000;padding:12px 16px;box-shadow:0 4px 0 #000;cursor:pointer}
+.track .lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-left:calc(var(--track-h)*1.2);
+  font-size:var(--fs);color:var(--dim);pointer-events:none;letter-spacing:.05em}
+.knob{position:absolute;left:0;top:0;width:calc(var(--track-h)*1.2);height:calc(var(--track-h) - 6px);background:var(--beer);border-right:3px solid #000;
+  box-shadow:inset 0 -6px 0 #b9821a, inset 0 6px 0 var(--foam);display:flex;align-items:center;justify-content:center;font-size:var(--fs);color:#5a3208}
+/* peliruudun päällä olevat ikkunat skaalautuvat ruudun leveyden mukaan */
+.over{position:absolute;inset:0;background:rgba(10,6,24,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:clamp(8px,4cqw,18px);text-align:center;font-size:clamp(8px,3.2cqw,14px);line-height:1.8;padding:4%;overflow:auto}
+.over h2{font-size:clamp(13px,6cqw,26px);color:var(--danger);margin:0;font-weight:400}
+.over button{font-size:clamp(10px,3.6cqw,16px)}
+button{font-family:var(--pix);font-size:11px;background:var(--beer);color:#3a1f05;border:3px solid #000;padding:1.1em 1.4em;box-shadow:0 4px 0 #000;cursor:pointer}
+button{white-space:nowrap}
+.track .lbl{white-space:nowrap;font-size:min(var(--fs),4cqw)}
+.track{container-type:inline-size}
 button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+
+/* Matala vaakatila (puhelin sivuttain): ruutu vasemmalle, ohjaimet oikealle */
+@media (orientation:landscape) and (max-height:560px){
+  .app{max-width:none;grid-template-columns:minmax(0,1fr) minmax(190px,32%);
+    grid-template-rows:auto auto minmax(0,1fr) auto;
+    grid-template-areas:"view top" "view hud" "view hint" "view track";column-gap:16px}
+  .hud{display:grid;grid-template-columns:1fr 1fr;row-gap:6px}
+  .hint{align-self:center}
+  .topbar span{font-size:calc(var(--fs)*.75)}
+  .topbar button{padding:.7em .6em}
+}
 @media (prefers-reduced-motion:reduce){.stage{transition:none}}
 </style>
-
+</head>
+<body>
 <div class="app">
   <div class="topbar"><span>KALSARIKÄNNIT</span><button id="newGame" type="button">UUSI ILTA</button></div>
   <div class="hud">
@@ -46,6 +83,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
     <div>VIIMEISIN<b id="hLast">–</b></div>
     <div>PARAS<b id="hBest">–</b></div>
   </div>
+  <div class="view">
   <div class="screen" id="screen">
     <div class="stage" id="stage"><canvas id="c" width="256" height="224"></canvas></div>
     <div class="over" id="over" hidden>
@@ -58,6 +96,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
       <div>Napauta jääkaappia,<br>sitten sohvaa.<br>Juo vetämällä<br>pulloa oikealle.<br>Radio vaihtaa biisiä.</div>
       <button id="start" type="button">ALOITA</button>
     </div>
+  </div>
   </div>
   <div class="hint" id="hint">Napauta jääkaappia</div>
   <div class="track off" id="track"><div class="lbl" id="lbl">VEDÄ OIKEALLE →</div><div class="knob" id="knob">JUO</div></div>
@@ -542,3 +581,6 @@ function frame(now){
 requestAnimationFrame(frame);
 })();
 </script>
+
+</body>
+</html>

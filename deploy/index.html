@@ -247,6 +247,11 @@ function playEl(url,loop,vol,rate){
   return {p:p&&p.catch?p:Promise.resolve(),stop(){a.pause()},
     playbackRate:{set value(v){if(Math.abs(a.playbackRate-v)>.01)a.playbackRate=v}}};
 }
+// Radiolla on YKSI yhteinen <audio>-elementti, jonka lähde vaihdetaan biisiä vaihdettaessa.
+// Kun se on kerran käynnistetty kosketuksesta (ALOITA-nappi), iOS sallii sen soittamisen jatkossakin,
+// eikä muita biisejä tarvitse "avata" mykistetyllä soitto+tauko -kikalla (joka katkoi biisit).
+const radioEl=new Audio();radioEl.preload='auto';radioEl.loop=true;
+radioEl.preservesPitch=radioEl.mozPreservesPitch=radioEl.webkitPreservesPitch=false;
 function setStation(n){
   station=n;const my=++stationToken;
   if(player){try{player.stop()}catch(e){}player=null}
@@ -255,9 +260,15 @@ function setStation(n){
   // Biisit soitetaan suoratoistona <audio>-elementillä: koko kappaleen purkaminen
   // muistiin (Web Audio) on puhelimella hidasta ja vie satoja megatavuja.
   if(s&&s.file){
-    const e=playEl(s.file,true,.45,musicRate());player=e;
-    e.p.catch(err=>{if(player===e&&err.name!=='AbortError')toast('Biisi ei lataudu',128,40,'#e8524a')});
-  }
+    const a=radioEl,rate=musicRate();
+    if(a.getAttribute('src')!==s.file)a.src=s.file;else{try{a.currentTime=0}catch(e){}}
+    // uuden lähteen lataus palauttaa playbackRaten oletukseen, joten asetetaan molemmat
+    a.defaultPlaybackRate=rate;a.playbackRate=rate;a.volume=.45;a.muted=false;a.loop=true;
+    const p=a.play();
+    const e={stop(){a.pause()},playbackRate:{set value(v){if(Math.abs(a.playbackRate-v)>.01){a.defaultPlaybackRate=v;a.playbackRate=v}}}};
+    player=e;
+    if(p&&p.catch)p.catch(err=>{if(player===e&&err.name!=='AbortError')toast('Biisi ei lataudu',128,40,'#e8524a')});
+  }else radioEl.pause();
 }
 
 /* ---------- STATE ---------- */
@@ -350,13 +361,6 @@ ng.onclick=()=>{
   setTimeout(()=>{if(performance.now()>=confirmUntil){ng.textContent='UUSI ILTA';ng.classList.remove('warn')}},3100);
 };
 $('start').onclick=()=>{stopPreview();$('settings').hidden=true;audio();
-  // iOS sallii <audio>-elementin soittamisen myöhemmin vain, jos sitä on soitettu kosketuksesta:
-  // "avataan" muut biisit hiljaisella soitto+tauko -parilla (ensimmäinen alkaa soida heti alla)
-  songs.slice(1).forEach(s=>{if(!s.file)return;const a=mediaEl(s.file);a.muted=true;
-    // pysäytetään heti kun soitto alkaa, ja varmuuden vuoksi viimeistään sekunnin päästä,
-    // ettei mykistettyjä biisejä jää soimaan taustalle kuormittamaan puhelinta
-    const p=a.play();const done=()=>{if(songs[station-1]!==s){a.pause();a.muted=false}};
-    if(p&&p.then)p.then(done,done);setTimeout(done,1000)});
   [...VOICES.kalja,...VOICES.pieru,...VOICES.naapuri].forEach(v=>loadBuf(v.f).catch(()=>{}));$('title').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
 
 /* ---------- ALOITUSRUUTU ---------- */

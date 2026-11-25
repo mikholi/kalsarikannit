@@ -114,6 +114,8 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 let ac=null,master,noiseBuf;
 function audio(){
   if(ac){ if(ac.state==='suspended') ac.resume(); return; }
+  // iOS 17+: soi myös kun puhelimen äänetön-kytkin on päällä
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
   ac=new (window.AudioContext||window.webkitAudioContext)();
   master=ac.createGain(); master.gain.value=.55; master.connect(ac.destination);
   noiseBuf=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);
@@ -166,18 +168,29 @@ function loadBuf(url){
     .catch(e=>{delete bufCache[url];throw e});
   return bufCache[url];
 }
+// Varapolku: jos tiedostoa ei saa haettua fetchillä (esim. sivu avattu suoraan file://-osoitteesta),
+// soitetaan se tavallisella <audio>-elementillä
+const elCache={};
+function mediaEl(url){
+  if(!elCache[url]){const a=new Audio(url);a.preload='auto';a.preservesPitch=a.mozPreservesPitch=a.webkitPreservesPitch=false;elCache[url]=a}
+  return elCache[url];
+}
+function playEl(url,loop,vol,rate){
+  const a=mediaEl(url);a.muted=false;a.loop=loop;a.volume=Math.min(1,vol);try{a.currentTime=0}catch(e){}a.playbackRate=rate;
+  const p=a.play();
+  return {p:p&&p.catch?p:Promise.resolve(),stop(){a.pause()},
+    playbackRate:{set value(v){if(Math.abs(a.playbackRate-v)>.01)a.playbackRate=v}}};
+}
 function setStation(n){
   station=n;step=0;const my=++stationToken;
   if(player){try{player.stop()}catch(e){}player=null}
   if(!ac)return;nextT=ac.currentTime+.05;
   const s=songs[station-1];
+  // Biisit soitetaan suoratoistona <audio>-elementillä: koko kappaleen purkaminen
+  // muistiin (Web Audio) on puhelimella hidasta ja vie satoja megatavuja.
   if(s&&s.file){
-    loadBuf(s.file).then(b=>{
-      if(my!==stationToken)return;
-      const src=ac.createBufferSource(),g=ac.createGain();
-      src.buffer=b;src.loop=true;g.gain.value=.6;
-      src.connect(g);g.connect(master);src.start();player=src;
-    }).catch(()=>toast('Biisi ei lataudu',128,40,'#e8524a'));
+    const e=playEl(s.file,true,.45,tapeRate());player=e;
+    e.p.catch(err=>{if(player===e&&err.name!=='AbortError')toast('Biisi ei lataudu',128,40,'#e8524a')});
   }
 }
 setInterval(()=>{
@@ -212,7 +225,8 @@ function playVoice(list){
   lastVoice=v;voiceUntil=ac.currentTime+1;
   loadBuf(v.f).then(b=>{const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;
     s.playbackRate.value=Math.max(.75,tapeRate());g.gain.value=2;s.connect(g);g.connect(master);s.start();
-    voiceUntil=ac.currentTime+b.duration/s.playbackRate.value}).catch(()=>{});
+    voiceUntil=ac.currentTime+b.duration/s.playbackRate.value})
+    .catch(()=>{playEl(v.f,false,1,Math.max(.75,tapeRate())).p.catch(()=>{});voiceUntil=ac.currentTime+2});
   return v;
 }
 let nb,nbTimer,fight=.5,fightsWon=0,doorOpen=0,shake=0,started=false;
@@ -281,7 +295,12 @@ ng.onclick=()=>{
   confirmUntil=performance.now()+3000;ng.textContent='VARMASTI?';ng.classList.add('warn');
   setTimeout(()=>{if(performance.now()>=confirmUntil){ng.textContent='UUSI ILTA';ng.classList.remove('warn')}},3100);
 };
-$('start').onclick=()=>{audio();songs.forEach(s=>s.file&&loadBuf(s.file).catch(()=>{}));
+$('start').onclick=()=>{audio();
+  // iOS sallii <audio>-elementin soittamisen myöhemmin vain, jos sitä on soitettu kosketuksesta:
+  // "avataan" muut biisit hiljaisella soitto+tauko -parilla (ensimmäinen alkaa soida heti alla)
+  songs.slice(1).forEach(s=>{if(!s.file)return;const a=mediaEl(s.file);a.muted=true;
+    const p=a.play();const done=()=>{if(songs[station-1]!==s)a.pause();a.muted=false};
+    p&&p.then?p.then(done,()=>{a.muted=false}):done()});
   [...VOICES.kalja,...VOICES.pieru].forEach(v=>loadBuf(v.f).catch(()=>{}));$('intro').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
 
 /* ---------- INPUT ---------- */

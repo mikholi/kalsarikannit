@@ -35,6 +35,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--pix);overflow:hidde
 .topbar,.hud,.hint,.track{width:100%;max-width:640px}
 .topbar{grid-area:top;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--fs);color:var(--beer)}
 .topbar button{font-size:calc(var(--fs)*.9);padding:.8em 1em;box-shadow:0 3px 0 #000;background:var(--panel);color:var(--ink)}
+.topbar b{font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
 .topbar button.warn{background:var(--danger);color:#fff}
 .hud{grid-area:hud;display:flex;justify-content:space-between;gap:8px;font-size:calc(var(--fs)*.85);line-height:1.6}
 .hud div{display:flex;flex-direction:column;min-width:0}
@@ -129,7 +130,7 @@ button.ghost{background:var(--panel);color:var(--ink)}
     <canvas id="titleArt" width="128" height="80" aria-hidden="true"></canvas>
   </div>
   <div class="col">
-    <div class="howto">Hae kalja <b>jääkaapista</b>, istu <b>sohvalle</b> ja juo vetämällä pulloa <b>oikealle</b>. Radiosta vaihtuu biisi. Varo naapuria!</div>
+    <div class="howto">Hae kalja <b>jääkaapista</b>, istu <b>sohvalle</b> ja juo vetämällä pulloa <b>oikealle</b>. Kun <b>kusettaa</b>, ehdi <b>vessaan</b> ennen kuin lorisee lattialle! Radiosta vaihtuu biisi. Varo naapuria!</div>
     <div class="record" id="titleBest"></div>
     <div class="titleBtns">
       <button id="start" type="button">ALOITA</button>
@@ -152,7 +153,7 @@ button.ghost{background:var(--panel);color:var(--ink)}
   </div>
 </div>
 <div class="app">
-  <div class="topbar"><span>KALSARIKÄNNIT</span><button id="newGame" type="button">UUSI ILTA</button></div>
+  <div class="topbar"><span>PISTEET <b id="hScore">0</b></span><button id="newGame" type="button">UUSI ILTA</button></div>
   <div class="hud">
     <div>OLUET<b id="hBeers">0</b></div>
     <div>PROMILLET<b id="hProm">0.00‰</b></div>
@@ -211,6 +212,10 @@ const sfx={
   click(){if(!ac)return;noise(ac.currentTime,.05,.15,4000)},
   punch(){if(!ac)return;const t=ac.currentTime;noise(t,.1,.35,300);tone('square',140,t,.12,.12,0,45)},
   whoosh(){if(!ac)return;noise(ac.currentTime,.15,.12,2000)},
+  pee(){if(!ac)return;const t=ac.currentTime,s=ac.createBufferSource();s.buffer=noiseBuf;s.loop=true;
+    const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=2800;f.Q.value=1.5;const v=ac.createGain();
+    v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.18,t+.15);v.gain.setValueAtTime(.18,t+1.5);v.gain.exponentialRampToValueAtTime(.0001,t+2);
+    s.connect(f);f.connect(v);v.connect(master);s.start(t);s.stop(t+2.05)},
   knock(){if(!ac)return;const t=ac.currentTime;[0,.16,.5,.66].forEach(d=>{tone('sine',150,t+d,.08,.45,0,80);noise(t+d,.03,.15,800)})}
 };
 
@@ -273,13 +278,15 @@ function setStation(n){
 }
 
 /* ---------- STATE ---------- */
-const FRIDGE={x:14,y:62,w:40,h:90}, SOFA={x:156,y:100,w:92,h:52}, RADIO={x:112,y:138,w:30,h:20};
-const WALK_Y=176, DOOR_X=71;
+const FRIDGE={x:14,y:62,w:40,h:90}, WC={x:137,y:72,w:22,h:64}, SOFA={x:156,y:100,w:92,h:52}, RADIO={x:112,y:138,w:30,h:20};
+const WALK_Y=176, DOOR_X=71, WC_X=148;
 const NB_LINES=['Mitä sä tuijotat?!','Sä veit mun kossun!','Tuu ulos jos uskallat!','Kuka soittaa tota paskaa?!','Sun kalsarit on rumat!'];
 const pick=a=>a[(Math.random()*a.length)|0];
 // Äänitetyt repliikit: kalja-aiheiset kuuluvat oluiden välissä, pierut satunnaisesti
 const VOICES={
-  kalja:[{f:'sounds/toinen_kalja.mp4',txt:'"Toinen kalja!"'},{f:'sounds/kusettaa.mp4',txt:'"Kusettaa..."'}],
+  kalja:[{f:'sounds/toinen_kalja.mp4',txt:'"Toinen kalja!"'}],
+  // vessahätä ilmoitetaan aina tällä
+  kusi:[{f:'sounds/kusettaa.mp4'}],
   pieru:[{f:'sounds/pieru.mp4'},{f:'sounds/pieru2.mp4'}],
   // naapuri sanoo jotain satunnaista tullessaan ovesta
   naapuri:[{f:'sounds/naapuri1.mp4'},{f:'sounds/naapuri2.mp4'},{f:'sounds/naapuri3.mp4'}]
@@ -296,6 +303,10 @@ function playVoice(list,force){
   return v;
 }
 let nb,nbTimer,fight=.5,fightsWon=0,doorOpen=0,shake=0,started=false;
+// Pisteet ja vessahätä: rakko täyttyy oluista, ja hädän iskiessä vessaan on ehdittävä ennen kuin urge.t loppuu
+let score=0,bestScore=null,bladder=0,pissT=null,urge=null,puddles=[],accidents=0;
+try{const b=parseInt(localStorage.getItem('kalsari-bestscore'));if(!isNaN(b))bestScore=b}catch(e){}
+function addScore(n,x,y){score+=n;toast((n>0?'+':'')+n,x,y,n>0?'#7fe07a':'#e8524a')}
 let man,hasBeer,level,prom,beers,best=null,last=null,drinkPose=0,fridgeOpen=0,timerStart=null,toasts=[],empties=[],glugAcc=0,t=0,dead=false,hicT=6;
 try{const b=parseFloat(localStorage.getItem('kalsari-best'));if(b>0)best=b}catch(e){}
 function reset(){
@@ -303,6 +314,7 @@ function reset(){
   hasBeer=false;level=0;prom=0;beers=0;last=null;timerStart=null;toasts=[];empties=[];dead=false;
   nb={state:'gone',x:DOOR_X,y:WALK_Y,face:1,walkT:0,t:0,punch:0,punchCD:1,speed:50};
   nbTimer=30+Math.random()*25;fightsWon=0;shake=0;clouds=[];fartT=20+Math.random()*20;
+  score=0;bladder=0;pissT=null;urge=null;puddles=[];accidents=0;
 }
 reset();
 function toast(text,x,y,col='#fff7e0'){toasts.push({text,x,y,t:0,col})}
@@ -310,7 +322,7 @@ function toast(text,x,y,col='#fff7e0'){toasts.push({text,x,y,t:0,col})}
 function goTo(x,cb){
   if(dead||man.mode==='fight'||man.mode==='ko')return;
   if(man.mode==='sit'){man.mode='stand';man.y=WALK_Y;man.x=200;timerStart=null}
-  if(man.mode==='fridge')return;
+  if(man.mode==='fridge'||man.mode==='wc')return;
   man.tx=x;man.arrive=cb;man.mode='walk';man.face=x>man.x?1:-1;
 }
 function tapFridge(){
@@ -324,6 +336,21 @@ function tapSofa(){
   if(man.mode==='sit')return;
   goTo(200,()=>{man.mode='sit';man.face=-1;man.y=136;
     if(!hasBeer)toast('Ei kaljaa...',200,80);});
+}
+function tapWC(){
+  if(!bladder&&!urge){toast('Ei kuseta',WC_X,64);return}
+  goTo(WC_X,()=>{
+    man.mode='wc';man.wcT=2.4;sfx.pee();toast('Ahhh...',WC_X,62,'#f2e050');
+    if(urge)addScore(100,WC_X,50);
+    bladder=0;urge=null;pissT=null;
+  });
+}
+function wetFloor(){
+  // ei ehtinyt: lätäkkö sohvan eteen tai jalkoihin
+  const sit=man.mode==='sit';
+  puddles.push({x:sit?206:man.x,y:sit?160:WALK_Y+3,t:0});
+  sfx.pee();accidents++;bladder=0;urge=null;pissT=null;
+  toast('PISSIT LATTIALLE!',man.x,70,'#f2e050');addScore(-300,man.x,86);
 }
 function tapRadio(){
   setStation((station+1)%(songs.length+1));
@@ -341,6 +368,8 @@ function sip(frac){
 function finishBeer(){
   hasBeer=false;level=0;beers++;prom+=.22;
   last=(performance.now()-timerStart)/1000;timerStart=null;
+  addScore(100+Math.max(0,Math.round(200-last*20)),200,104);
+  bladder++;if(bladder>=2&&!urge&&pissT===null)pissT=6+Math.random()*12;
   if(best===null||last<best){best=last;try{localStorage.setItem('kalsari-best',best.toFixed(2))}catch(e){};toast('ENNÄTYS!',200,70,'#f2b632')}
   empties.push({x:150+Math.random()*90,y:160+Math.random()*50,r:Math.random()*Math.PI});
   sfx.clink();setTimeout(()=>{sfx.burp();toast('BUUURP',190,90)},350);
@@ -348,8 +377,10 @@ function finishBeer(){
   if(prom>=3){setTimeout(passOut,900)}
 }
 function passOut(){
-  dead=true;man.mode='out';
-  $('overTxt').innerHTML=`Joit ${beers} olutta<br>${prom.toFixed(2)} ‰<br>Tappeluvoitot: ${fightsWon}<br>Paras huikka: ${best?best.toFixed(2)+' s':'–'}`;
+  dead=true;man.mode='out';urge=null;pissT=null;
+  const rec=bestScore===null||score>bestScore;
+  if(rec){bestScore=score;try{localStorage.setItem('kalsari-bestscore',score)}catch(e){}}
+  $('overTxt').innerHTML=`PISTEET: ${score}${rec?' – ENNÄTYS!':''}<br>Joit ${beers} olutta<br>${prom.toFixed(2)} ‰<br>Tappeluvoitot: ${fightsWon}<br>Lattialle pissit: ${accidents}<br>Paras huikka: ${best?best.toFixed(2)+' s':'–'}`;
   $('over').hidden=false;
 }
 $('again').onclick=()=>{$('over').hidden=true;reset()};
@@ -362,11 +393,11 @@ ng.onclick=()=>{
   setTimeout(()=>{if(performance.now()>=confirmUntil){ng.textContent='UUSI ILTA';ng.classList.remove('warn')}},3100);
 };
 $('start').onclick=()=>{stopPreview();$('settings').hidden=true;audio();
-  [...VOICES.kalja,...VOICES.pieru,...VOICES.naapuri].forEach(v=>loadBuf(v.f).catch(()=>{}));$('title').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
+  [...VOICES.kalja,...VOICES.kusi,...VOICES.pieru,...VOICES.naapuri].forEach(v=>loadBuf(v.f).catch(()=>{}));$('title').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
 
 /* ---------- ALOITUSRUUTU ---------- */
 // Pikselikuva: kuu, pyykkinarulla heiluvat kalsarit ja pöydällä kuohuvat kaljapullot
-$('titleBest').textContent=best?'ENNÄTYS: '+best.toFixed(2)+' s':'';
+$('titleBest').innerHTML=[best?'NOPEIN HUIKKA: '+best.toFixed(2)+' s':'',bestScore!==null?'ENNÄTYSPISTEET: '+bestScore:''].filter(Boolean).join('<br>');
 // Asetukset → Musiikki: biisien kuuntelu aloitusruudulla.
 // Esikuuntelulla on oma soitin, jota pelin radio ei käytä, joten se on helppo sammuttaa kokonaan.
 let preview=null,previewEl=null,barRAF=0;
@@ -456,6 +487,7 @@ screen.addEventListener('pointerdown',e=>{
   const hit=b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h;
   if(hit(RADIO))tapRadio();
   else if(hit(FRIDGE))tapFridge();
+  else if(hit(WC))tapWC();
   else if(hit(SOFA))tapSofa();
   else if(y>140)goTo(clamp(x,64,236),()=>{man.mode='stand'});
 });
@@ -494,6 +526,11 @@ function room(){
   R(58,70,26,76,'#4a3424');
   if(doorOpen>0){R(61,73,20,73,'#1a1410');R(61,73,20,6,'#2a2018');R(78,73,6,73,'#8a5a34');R(78,73,2,73,'#a87048')}
   else{R(61,73,20,73,'#8a5a34');R(64,77,14,26,'#7a4e2c');R(64,108,14,32,'#7a4e2c');R(76,110,3,3,'#e0c050');R(61,73,20,1,'#a87048')}
+  // vessan ovi: valkoinen, WC-kyltti ja lukon väri (punainen = varattu)
+  R(137,72,22,74,'#4a3424');R(140,75,16,71,'#e8e2d2');R(140,75,16,1,'#fffaf0');R(153,75,3,71,'#c9c1ad');
+  R(143,84,10,10,'#3d6fd6');R(147,85,2,2,'#fff');R(146,87,4,4,'#fff');R(146,91,1,2,'#fff');R(149,91,1,2,'#fff');
+  R(142,110,3,3,'#b8a060');R(142,115,3,2,man.mode==='wc'?'#e8524a':'#7fe07a');
+  if(urge&&man.mode!=='wc'&&((t*3)|0)%2){R(142,60,12,8,'#000');R(143,61,10,6,'#f2e050');R(147,68,2,3,'#f2e050')}
   // jalkalista + lattia
   R(0,142,W,6,'#5a3622');
   for(let y=148;y<H;y+=10){R(0,y,W,10,((y/10)|0)%2?'#a2683c':'#9a6036');R(0,y,W,1,'#7d4a28');
@@ -515,6 +552,11 @@ function fridge(){
     R(x+6,y+42,6,6,'#e8524a');R(x+16,y+50,5,7,'#3d6fd6');R(x+8,y+62,9,6,'#f2f2f2');R(x+9,y+63,7,1,'#999');R(x+9,y+65,5,1,'#999');
     if(!hasBeer&&man.mode!=='sit'&&((t*2)|0)%2) {R(x+14,y-12,12,8,'#000');R(x+15,y-11,10,6,'#f2b632');R(x+19,y-4,2,3,'#f2b632')}
   }
+}
+function puddlesDraw(){
+  // lätäkkö leviää 1,5 sekunnissa täyteen kokoonsa
+  for(const p of puddles){const k=Math.min(1,p.t/1.5),w=Math.max(4,Math.round(26*k)),h=Math.max(2,Math.round(8*k));
+    R(p.x-w/2,p.y-h/4,w,h/2,'#e2c83a');R(p.x-w/2+2,p.y-h/2,w-4,h,'#e2c83a');R(p.x-w/4,p.y-h/2+1,Math.max(1,w/5),1,'#fff6a8')}
 }
 function sofa(){
   const {x,y,w}=SOFA;
@@ -588,7 +630,7 @@ function updateNeighbor(dt){
   nb.punch=Math.max(0,nb.punch-dt);
   if(nb.state==='gone'){
     doorOpen=Math.max(0,doorOpen-dt*2);
-    if(started&&!dead&&man.mode!=='fridge'&&man.mode!=='ko'){nbTimer-=dt;
+    if(started&&!dead&&man.mode!=='fridge'&&man.mode!=='ko'&&man.mode!=='wc'){nbTimer-=dt;
       if(nbTimer<=0){nb.state='knock';nb.t=1.6;sfx.knock();toast('KOP KOP!',DOOR_X,62)}}
     return;
   }
@@ -598,7 +640,7 @@ function updateNeighbor(dt){
     const tx=nb.state==='leave'?DOOR_X:Math.max(24,(man.mode==='sit'?200:man.x)-26);
     const d=tx-nb.x;nb.face=d>=0?1:-1;
     if(Math.abs(d)<=nb.speed*dt){nb.x=tx;
-      if(nb.state==='leave'){nb.state='gone';nbTimer=35+Math.random()*40}else startFight()}
+      if(nb.state==='leave'){nb.state='gone';nbTimer=35+Math.random()*40}else if(man.mode!=='wc')startFight()}
     else nb.x+=Math.sign(d)*nb.speed*dt;
     return;
   }
@@ -625,11 +667,11 @@ function punch(){
 }
 let tapLock=0;
 function winFight(){
-  tapLock=performance.now()+1500;fightsWon++;man.mode='stand';nb.state='leave';nb.speed=120;
+  tapLock=performance.now()+1500;fightsWon++;man.mode='stand';nb.state='leave';nb.speed=120;addScore(200,man.x,76);
   toast('PAINU KOTIIS!',man.x,90,'#7fe07a');sfx.whoosh();
 }
 function loseFight(){
-  tapLock=performance.now()+1500;man.mode='ko';man.koT=2.5;nb.state='leave';nb.speed=45;
+  tapLock=performance.now()+1500;man.mode='ko';man.koT=2.5;nb.state='leave';nb.speed=45;addScore(-100,man.x,76);
   if(hasBeer){hasBeer=false;level=0;toast('Naapuri vei kaljan!',128,70,'#e8524a')}
   else toast('Naapuri voitti...',128,70,'#e8524a');
 }
@@ -665,6 +707,7 @@ function drawSit(ox,oy,s){
 }
 function drawMan(){
   const {x,y,face,mode}=man;
+  if(mode==='wc')return;
   if(mode==='out'){ctx.save();ctx.translate(216,134);ctx.rotate(-Math.PI/2);drawStand(0,0,1,0);ctx.restore();
     if(((t*1.5)|0)%2)toastText('Zzz',172,96+Math.sin(t)*2,'#cfe0ff');return}
   if(mode==='sit'){drawSit(x,y,face);return}
@@ -681,6 +724,12 @@ function toastText(s,x,y,c){
   const hw=ctx.measureText(s).width/2;x=clamp(x,hw+2,W-hw-2);
   ctx.fillStyle='#000';for(const[dx,dy]of[[-1,0],[1,0],[0,-1],[0,1]])ctx.fillText(s,(x|0)+dx,(y|0)+dy);
   ctx.fillStyle=c;ctx.fillText(s,x|0,y|0);
+}
+function urgeMeter(){
+  if(!urge)return;
+  const k=clamp(urge.t/urge.max,0,1),hot=urge.t<5&&((t*4)|0)%2;
+  R(6,6,62,20,'#000');R(8,18,58,6,'#3a3410');R(8,18,Math.round(58*k),6,hot?'#e8524a':'#f2e050');
+  toastText('WC '+Math.ceil(urge.t)+'s',37,12,hot?'#e8524a':'#f2e050');
 }
 function beerMeter(){
   if(!hasBeer)return;
@@ -706,16 +755,22 @@ function frame(now){
   if(started&&!dead&&man.mode!=='ko'){fartT-=dt;if(fartT<=0){fartT=20+Math.random()*30;
     if(playVoice(VOICES.pieru)){const sit=man.mode==='sit';
       clouds.push({x:man.x-man.face*(sit?8:11),y:sit?man.y-4:man.y-18,t:0});toast('PRRRT!',man.x,sit?84:104,'#b6e06a')}}}
+  if(man.mode==='wc'){man.wcT-=dt;if(man.wcT<=0){man.mode='stand';man.x=WC_X;man.face=1}}
+  if(pissT!==null&&started&&!dead&&man.mode!=='wc'&&nb.state==='gone'){pissT-=dt;
+    if(pissT<=0){pissT=null;const lim=Math.max(8,14-prom*1.5);urge={t:lim,max:lim};
+      playVoice(VOICES.kusi,true);toast('"Kusettaa..."',man.x,man.mode==='sit'?78:98,'#f2e050')}}
+  if(urge&&!dead&&man.mode!=='wc'&&nb.state!=='fight'){urge.t-=dt;if(urge.t<=0)wetFloor()}
+  for(const p of puddles)p.t+=dt;
   man.punch=Math.max(0,(man.punch||0)-dt);shake=Math.max(0,shake-dt*20);
   if(man.mode==='ko'){man.koT-=dt;if(man.koT<=0){man.mode='stand';man.face=1}}
   if(player)player.playbackRate.value=musicRate();
   if(prom>1&&!dead){hicT-=dt;if(hicT<=0){hicT=4+Math.random()*8;toast('*hik*',man.x,man.mode==='sit'?84:108)}}
 
-  room();fridge();sofa();table();emptiesDraw();drawMan();drawNeighbor();
+  room();puddlesDraw();fridge();sofa();table();emptiesDraw();drawMan();drawNeighbor();
   clouds=clouds.filter(c=>(c.t+=dt)<2.2);
   for(const c of clouds){const a=(1-c.t/2.2)*.7,r=3+c.t*7;
     for(let i=0;i<5;i++){const ang=i*1.26+c.t;R(c.x+Math.cos(ang)*r-3,c.y-c.t*8+Math.sin(ang)*r*.6-3,6,6,`rgba(150,195,70,${a})`)}}
-  beerMeter();fightBar();
+  beerMeter();urgeMeter();fightBar();
   toasts=toasts.filter(o=>(o.t+=dt)<1.6);
   for(const o of toasts)toastText(o.text,clamp(o.x,40,216),o.y-o.t*14,o.col);
   if(timerStart!==null&&hasBeer)toastText(((now-timerStart)/1000).toFixed(1)+' s',128,14,'#fff7e0');
@@ -728,11 +783,12 @@ function frame(now){
   $('stage').style.filter=prom>1.5?`blur(${((prom-1.5)*.5).toFixed(2)}px)`:'';
 
   // HUD
-  $('hBeers').textContent=beers;$('hProm').textContent=prom.toFixed(2)+'‰';
+  $('hScore').textContent=score;$('hBeers').textContent=beers;$('hProm').textContent=prom.toFixed(2)+'‰';
   $('hLast').textContent=last?last.toFixed(2)+' s':'–';$('hBest').textContent=best?best.toFixed(2)+' s':'–';
   const h=dead?'Sammuit sohvalle':nb.state==='fight'?'TAPPELU! Naputa ruutua nopeasti!':
     man.mode==='ko'?'Tajuton...':nb.state==='knock'?'Joku koputtaa ovelle...':
-    nb.state==='approach'?'Naapurin juoppo tulee!':canDrink()?'Vedä pulloa oikealle – nopeasti!':
+    nb.state==='approach'?'Naapurin juoppo tulee!':man.mode==='wc'?'Vessassa...':
+    urge?'KUSETTAA! Napauta vessan ovea!':canDrink()?'Vedä pulloa oikealle – nopeasti!':
     man.mode==='sit'?'Pullo tyhjä – hae uusi jääkaapista':hasBeer?'Napauta sohvaa':'Napauta jääkaappia';
   if(h!==hintTxt){hintTxt=h;$('hint').textContent=h;track.classList.toggle('off',!canDrink())}
   requestAnimationFrame(frame);

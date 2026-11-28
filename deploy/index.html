@@ -526,7 +526,17 @@ function room(){
   R(116,38,8,8,'#f4efc0');R(119,38,5,5,'#1b1f4a');
   R(109,26,2,44,'#4a3424');R(90,47,40,2,'#4a3424');R(84,72,52,4,'#5c4130');
   // taulu
-  R(176,30,40,30,'#c8a050');R(179,33,34,24,'#6fa6c9');R(179,48,34,9,'#3f7a3a');R(186,40,3,9,'#5a3a20');R(200,44,6,8,'#5a3a20');R(197,40,12,4,'#5a3a20');
+  R(176,18,40,30,'#c8a050');R(179,21,34,24,'#6fa6c9');R(179,36,34,9,'#3f7a3a');R(186,28,3,9,'#5a3a20');R(200,32,6,8,'#5a3a20');R(197,28,12,4,'#5a3a20');
+  // Rantsila-kyltti: naula, naru ja puulaatta, teksti 3x5-pikselifontilla
+  R(201,50,2,2,'#2a1e1a');R(170,53,2,1,'#3a2a1a');R(172,52,29,1,'#3a2a1a');R(203,52,29,1,'#3a2a1a');R(232,53,2,1,'#3a2a1a');
+  R(160,54,84,20,'#5a3a20');R(162,56,80,16,'#e8d9b0');R(162,56,80,1,'#fff4d0');R(162,71,80,1,'#c9b88c');
+  // Rantsilan vaakuna: musta kilpi, kultainen tähti ja hopeinen aaltokaista
+  {const C={k:'#16141a',g:'#c9a24a',s:'#c8c8cc'};
+   ['kkkkkkkkkkkk','kkkgkkkkkkkk','kgggggkkkkkk','kkgggkkkkkkk','kgggggkkkkkk','kkkgkkkkkkss','kkkkkkkkksss',
+    'kkkkkkkksssk','kkkkkkssskkk','kkkkksssskkk','.kksssskkkk.','.ksssskkkkk.','..ssskkkkk..','...kkkkkk...','.....kk.....']
+   .forEach((row,j)=>[...row].forEach((c,i)=>{if(C[c])R(164+i,56+j,1,1,C[c])}))}
+  {const G={R:'110101110101101',a:'000110011101011',n:'000110101101101',t:'010111010010011',s:'000011110011110',i:'010000010010010',l:'010010010010010'};
+   [...'Rantsila'].forEach((ch,k)=>{const g=G[ch];for(let p=0;p<15;p++)if(g[p]==='1')R(178+k*8+(p%3)*2,59+(p/3|0)*2,2,2,'#8c2f3a')})}
   // ulko-ovi
   R(58,70,26,76,'#4a3424');
   if(doorOpen>0){R(61,73,20,73,'#1a1410');R(61,73,20,6,'#2a2018');R(78,73,6,73,'#8a5a34');R(78,73,2,73,'#a87048')}

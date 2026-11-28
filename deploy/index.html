@@ -289,7 +289,10 @@ const VOICES={
   kusi:[{f:'sounds/kusettaa.mp4'}],
   pieru:[{f:'sounds/pieru.mp4'},{f:'sounds/pieru2.mp4'}],
   // naapuri sanoo jotain satunnaista tullessaan ovesta
-  naapuri:[{f:'sounds/naapuri1.mp4'},{f:'sounds/naapuri2.mp4'},{f:'sounds/naapuri3.mp4'}]
+  naapuri:[{f:'sounds/naapuri1.mp4'},{f:'sounds/naapuri2.mp4'},{f:'sounds/naapuri3.mp4'}],
+  // vaimo nalkuttaa lattialla lojuvista pulloista ja päähenkilö vastaa
+  vaimo:[{f:'sounds/vaimon_nalkutus.m4a'}],
+  vastaus:[{f:'sounds/vastaus_vaimolle.m4a'}]
 };
 let voiceUntil=0,lastVoice=null,fartT=25,clouds=[];
 function playVoice(list,force){
@@ -302,7 +305,7 @@ function playVoice(list,force){
     .catch(()=>{playEl(v.f,false,1,Math.max(.75,tapeRate())).p.catch(()=>{});voiceUntil=ac.currentTime+2});
   return v;
 }
-let nb,nbTimer,fight=.5,fightsWon=0,doorOpen=0,shake=0,started=false;
+let wife,nb,nbTimer,fight=.5,fightsWon=0,doorOpen=0,shake=0,started=false;
 // Pisteet ja vessahätä: rakko täyttyy oluista, ja hädän iskiessä vessaan on ehdittävä ennen kuin urge.t loppuu
 let score=0,bestScore=null,bladder=0,pissT=null,urge=null,puddles=[],accidents=0;
 try{const b=parseInt(localStorage.getItem('kalsari-bestscore'));if(!isNaN(b))bestScore=b}catch(e){}
@@ -313,7 +316,9 @@ function reset(){
   man={x:110,y:WALK_Y,face:1,mode:'stand',tx:null,arrive:null,walkT:0};
   hasBeer=false;level=0;prom=0;beers=0;last=null;timerStart=null;toasts=[];empties=[];dead=false;
   nb={state:'gone',x:DOOR_X,y:WALK_Y,face:1,walkT:0,t:0,punch:0,punchCD:1,speed:50};
-  nbTimer=30+Math.random()*25;fightsWon=0;shake=0;clouds=[];fartT=20+Math.random()*20;
+  nbTimer=30+Math.random()*25;fightsWon=0;
+  // vaimo tulee, kun lattialla on tarpeeksi tyhjiä pulloja (seuraava käynti vasta kun pulloja on lisää)
+  wife={state:'gone',x:DOOR_X,y:WALK_Y,face:1,walkT:0,t:0,need:3,delay:3+Math.random()*4};shake=0;clouds=[];fartT=20+Math.random()*20;
   score=0;bladder=0;pissT=null;urge=null;puddles=[];accidents=0;
 }
 reset();
@@ -393,7 +398,7 @@ ng.onclick=()=>{
   setTimeout(()=>{if(performance.now()>=confirmUntil){ng.textContent='UUSI ILTA';ng.classList.remove('warn')}},3100);
 };
 $('start').onclick=()=>{stopPreview();$('settings').hidden=true;audio();
-  [...VOICES.kalja,...VOICES.kusi,...VOICES.pieru,...VOICES.naapuri].forEach(v=>loadBuf(v.f).catch(()=>{}));$('title').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
+  [...VOICES.kalja,...VOICES.kusi,...VOICES.pieru,...VOICES.naapuri,...VOICES.vaimo,...VOICES.vastaus].forEach(v=>loadBuf(v.f).catch(()=>{}));$('title').hidden=true;started=true;setStation(1);toast('♪ '+songs[0].name,128,40,'#f2b632')};
 
 /* ---------- ALOITUSRUUTU ---------- */
 // Pikselikuva: kuu, pyykkinarulla heiluvat kalsarit ja pöydällä kuohuvat kaljapullot
@@ -630,7 +635,7 @@ function updateNeighbor(dt){
   nb.punch=Math.max(0,nb.punch-dt);
   if(nb.state==='gone'){
     doorOpen=Math.max(0,doorOpen-dt*2);
-    if(started&&!dead&&man.mode!=='fridge'&&man.mode!=='ko'&&man.mode!=='wc'){nbTimer-=dt;
+    if(started&&!dead&&wife.state==='gone'&&man.mode!=='fridge'&&man.mode!=='ko'&&man.mode!=='wc'){nbTimer-=dt;
       if(nbTimer<=0){nb.state='knock';nb.t=1.6;sfx.knock();toast('KOP KOP!',DOOR_X,62)}}
     return;
   }
@@ -640,7 +645,7 @@ function updateNeighbor(dt){
     const tx=nb.state==='leave'?DOOR_X:Math.max(24,(man.mode==='sit'?200:man.x)-26);
     const d=tx-nb.x;nb.face=d>=0?1:-1;
     if(Math.abs(d)<=nb.speed*dt){nb.x=tx;
-      if(nb.state==='leave'){nb.state='gone';nbTimer=35+Math.random()*40}else if(man.mode!=='wc')startFight()}
+      if(nb.state==='leave'){nb.state='gone';nbTimer=35+Math.random()*40;wife.delay=Math.max(wife.delay,15)}else if(man.mode!=='wc')startFight()}
     else nb.x+=Math.sign(d)*nb.speed*dt;
     return;
   }
@@ -682,6 +687,55 @@ function fightBar(){
   R(64,26,128,6,'#6a3fa0');R(64,26,w,6,'#f2b632');R(64+w-1,24,3,10,'#fff7e0');
   toastText('SINÄ',38,29,'#f2b632');toastText('NAAPURI',226,29,'#c9a2f0');
   if(((t*4)|0)%2)toastText('NAPUTA RUUTUA!',128,44,'#fff7e0');
+}
+// Vaimo: kiharat, aamutakki, tohvelit. Tulee ovesta, nalkuttaa pulloista, kuuntelee vastauksen ja lähtee.
+// Pulloja ei tarvitse kerätä.
+function drawWife(){
+  if(wife.state==='gone')return;
+  const s=wife.face,walking=wife.state==='approach'||wife.state==='leave',f=walking?((wife.walkT*6|0)%2):0;
+  const nag=wife.state==='nag',ox=wife.x+(nag?Math.sin(t*9):0),oy=wife.y-(f?1:0),P=painter(ox,oy,s);
+  const WS='#efbe9a',WSD='#c99572',ROBE='#d9587a',ROBED='#a83c5c',WH='#b0402a',SL='#f2a0c0';
+  R(ox-10,wife.y-1,20,3,'rgba(0,0,0,.25)');
+  const legs=f?[-6,2]:[-4,0];
+  for(const lx of legs){P(lx,-12,4,10,WS);P(lx-1,-3,7,3,SL);P(lx+3,-4,2,2,'#fff')}
+  P(-9,-40,18,29,ROBE);P(-9,-40,3,29,ROBED);P(-1,-40,2,22,ROBED);P(-9,-24,18,2,'#f2d0dc');P(5,-23,3,3,'#f2d0dc');
+  P(-11,-15,22,4,ROBE);P(-11,-12,22,1,ROBED);
+  P(-4,-52,10,12,WS);P(4,-47,3,2,WSD);
+  P(-8,-58,15,8,WH);P(-9,-52,5,12,WH);P(-8,-41,4,2,WH);
+  P(-6,-60,3,3,'#3db0e0');P(-1,-61,3,3,'#f2d040');P(4,-60,3,3,'#3db0e0');
+  P(1,-49,4,1,DK);P(2,-50,3,1,DK);P(1,-44,4,1,nag?'#7a1a1a':DK);if(nag&&((t*8)|0)%2)P(1,-44,4,2,'#7a1a1a');
+  if(nag){P(-12,-36,4,8,ROBE);P(8,-36,4,8,ROBE);P(-12,-28,4,3,WS);P(8,-28,4,3,WS)}
+  else{P(0,-38,5,14,ROBE);P(0,-24,5,3,WS)}
+  if(nag&&((t*3)|0)%2){R(wife.x-4,wife.y-74,9,8,'#000');R(wife.x-3,wife.y-73,7,6,'#e8524a');toastText('!',wife.x+1,wife.y-70,'#fff')}
+}
+function wifeCanCome(){
+  return started&&!dead&&nb.state==='gone'&&!urge&&man.mode!=='fridge'&&man.mode!=='ko'&&man.mode!=='wc'&&man.mode!=='fight';
+}
+function updateWife(dt){
+  if(wife.state==='gone'){
+    if(empties.length>=wife.need&&wifeCanCome()){wife.delay-=dt;
+      if(wife.delay<=0){wife.state='approach';wife.x=DOOR_X;wife.y=WALK_Y;wife.walkT=0;doorOpen=1;sfx.whoosh();
+        toast('Vaimo tuli kotiin!',DOOR_X+20,62,'#f2a0c0')}}
+    return;
+  }
+  doorOpen=wife.state==='approach'||wife.state==='leave'?Math.max(doorOpen,.5):doorOpen;
+  if(wife.state==='approach'||wife.state==='leave'){
+    wife.walkT+=dt;
+    const tx=wife.state==='leave'?DOOR_X:Math.max(24,(man.mode==='sit'?200:man.x)-30);
+    const d=tx-wife.x;wife.face=d>=0?1:-1;const sp=wife.state==='leave'?70:55;
+    if(Math.abs(d)<=sp*dt){wife.x=tx;
+      if(wife.state==='leave'){wife.state='gone';doorOpen=0;wife.need=empties.length+3;wife.delay=4+Math.random()*6;nbTimer=Math.max(nbTimer,15)}
+      else{wife.state='nag';wife.face=1;wife.t=2.2;playVoice(VOICES.vaimo,true);
+        toast('PULLOJA LATTIALLA?!',wife.x,92,'#f2a0c0')}}
+    else wife.x+=Math.sign(d)*sp*dt;
+    return;
+  }
+  // repliikit vuorotellen: odotetaan että edellinen ääni on soinut loppuun (voiceUntil)
+  wife.t-=dt;
+  const done=wife.t<=0&&(!ac||ac.currentTime>=voiceUntil);
+  if(wife.state==='nag'&&done){wife.state='reply';wife.t=1.2;playVoice(VOICES.vastaus,true);
+    toast('"Joo joo..."',man.x,man.mode==='sit'?78:98,'#fff7e0')}
+  else if(wife.state==='reply'&&done){wife.state='leave';toast('*huokaus*',wife.x,92,'#f2a0c0')}
 }
 function drawSit(ox,oy,s){
   const P=painter(ox,oy,s),bl=Math.min(prom/3,1)*.7;
@@ -751,7 +805,7 @@ function frame(now){
   if(fridgeOpen>0){fridgeOpen-=dt;if(fridgeOpen<=.45&&!hasBeer&&man.mode==='fridge'){hasBeer=true;level=1;sfx.pssht();toast('PSSHT!',70,100,'#f2b632')}
     if(fridgeOpen<=0){fridgeOpen=0;if(man.mode==='fridge'){man.mode='stand';man.face=1}}}
   drinkPose=Math.max(0,drinkPose-dt);
-  updateNeighbor(dt);
+  updateNeighbor(dt);updateWife(dt);
   if(started&&!dead&&man.mode!=='ko'){fartT-=dt;if(fartT<=0){fartT=20+Math.random()*30;
     if(playVoice(VOICES.pieru)){const sit=man.mode==='sit';
       clouds.push({x:man.x-man.face*(sit?8:11),y:sit?man.y-4:man.y-18,t:0});toast('PRRRT!',man.x,sit?84:104,'#b6e06a')}}}
@@ -766,7 +820,7 @@ function frame(now){
   if(player)player.playbackRate.value=musicRate();
   if(prom>1&&!dead){hicT-=dt;if(hicT<=0){hicT=4+Math.random()*8;toast('*hik*',man.x,man.mode==='sit'?84:108)}}
 
-  room();puddlesDraw();fridge();sofa();table();emptiesDraw();drawMan();drawNeighbor();
+  room();puddlesDraw();fridge();sofa();table();emptiesDraw();drawMan();drawNeighbor();drawWife();
   clouds=clouds.filter(c=>(c.t+=dt)<2.2);
   for(const c of clouds){const a=(1-c.t/2.2)*.7,r=3+c.t*7;
     for(let i=0;i<5;i++){const ang=i*1.26+c.t;R(c.x+Math.cos(ang)*r-3,c.y-c.t*8+Math.sin(ang)*r*.6-3,6,6,`rgba(150,195,70,${a})`)}}
@@ -787,7 +841,9 @@ function frame(now){
   $('hLast').textContent=last?last.toFixed(2)+' s':'–';$('hBest').textContent=best?best.toFixed(2)+' s':'–';
   const h=dead?'Sammuit sohvalle':nb.state==='fight'?'TAPPELU! Naputa ruutua nopeasti!':
     man.mode==='ko'?'Tajuton...':nb.state==='knock'?'Joku koputtaa ovelle...':
-    nb.state==='approach'?'Naapurin juoppo tulee!':man.mode==='wc'?'Vessassa...':
+    nb.state==='approach'?'Naapurin juoppo tulee!':
+    wife.state==='nag'?'Vaimo nalkuttaa pulloista...':wife.state==='reply'?'Vastaat vaimolle...':
+    wife.state==='approach'?'Vaimo tuli kotiin!':man.mode==='wc'?'Vessassa...':
     urge?'KUSETTAA! Napauta vessan ovea!':canDrink()?'Vedä pulloa oikealle – nopeasti!':
     man.mode==='sit'?'Pullo tyhjä – hae uusi jääkaapista':hasBeer?'Napauta sohvaa':'Napauta jääkaappia';
   if(h!==hintTxt){hintTxt=h;$('hint').textContent=h;track.classList.toggle('off',!canDrink())}
